@@ -9,6 +9,8 @@ const worker = team.as("worker");
 const POOL_SIZE = Number(process.env.POOL_SIZE || 3);
 const WORKER_TIMEOUT_MS = 20 * 60 * 1000;
 
+export const maxDuration = 300;
+
 function isAuthorized(request: Request): boolean {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) return false;
@@ -61,6 +63,9 @@ export async function GET(request: Request) {
   const allow: Record<string, NetworkPolicyRule[]> = {
     ...(boardAllow as Record<string, NetworkPolicyRule[]>),
     "registry.npmjs.org": [],
+    "github.com": githubToken
+      ? [{ transform: [{ headers: { authorization: `Bearer ${githubToken}` } }] }]
+      : [],
     "fx.sh": [],
     "releases.fx.sh": [],
     // The real AI Gateway credential stays in this function. The sandbox proxy injects it on every request.
@@ -72,11 +77,6 @@ export async function GET(request: Request) {
   };
 
   if (githubToken) {
-    allow["github.com"] = [
-      {
-        transform: [{ headers: { authorization: `Bearer ${githubToken}` } }],
-      },
-    ];
     allow["api.github.com"] = [
       {
         transform: [{ headers: { authorization: `Bearer ${githubToken}` } }],
@@ -84,74 +84,95 @@ export async function GET(request: Request) {
     ];
   }
 
-  const started: Array<{ taskId: string; channel: string; role: string; sandbox: string }> = [];
+  const results = await Promise.allSettled(
+    ready.slice(0, free).map(async ({ message }) => {
+      const role = message.labels.role === "reviewer" ? "reviewer" : "worker";
+      const promptFile = role === "reviewer" ? "prompts/reviewer.md" : "prompts/worker.md";
+      const campaign = parseCampaignFromChannel(message.channel);
 
-  for (const { message } of ready.slice(0, free)) {
-    const role = message.labels.role === "reviewer" ? "reviewer" : "worker";
-    const promptFile = role === "reviewer" ? "prompts/reviewer.md" : "prompts/worker.md";
-    const campaign = parseCampaignFromChannel(message.channel);
+      const sandbox = await Sandbox.create({
+        source: { type: "git", url: targetRepoUrl },
+        timeout: WORKER_TIMEOUT_MS,
+        persistent: false,
+        env: {
+          ...boardEnv,
+          BOARD_CLI: "vb",
+          CAMPAIGN: campaign,
+          FX_PROVIDER: "gateway",
+          FX_AUTO_UPGRADE: "0",
+          // Placeholder value so fx sends requests to ai-gateway.vercel.sh; the proxy replaces the header.
+          AI_GATEWAY_API_KEY: "brokered-by-sandbox-proxy",
+          ...(process.env.FX_MODEL ? { FX_MODEL: process.env.FX_MODEL } : {}),
+          ...(githubToken ? { GITHUB_PR_ENABLED: "1" } : {}),
+        },
+        networkPolicy: { allow },
+      });
 
-    const sandbox = await Sandbox.create({
-      source: { type: "git", url: targetRepoUrl },
-      timeout: WORKER_TIMEOUT_MS,
-      persistent: false,
-      env: {
-        ...boardEnv,
-        BOARD_CLI: "vb",
-        CAMPAIGN: campaign,
-        FX_PROVIDER: "gateway",
-        FX_AUTO_UPGRADE: "0",
-        // Placeholder value so fx sends requests to ai-gateway.vercel.sh; the proxy replaces the header.
-        AI_GATEWAY_API_KEY: "brokered-by-sandbox-proxy",
-        ...(process.env.FX_MODEL ? { FX_MODEL: process.env.FX_MODEL } : {}),
-        ...(githubToken ? { GITHUB_PR_ENABLED: "1" } : {}),
-      },
-      networkPolicy: { allow },
-    });
+      // Install Board CLI (`vb`) and `fx` inside the isolated sandbox.
+      const installBoard = await sandbox.runCommand("npm", ["install", "--global", "@vercel/board"]);
+      if (installBoard.exitCode !== 0) {
+        const stderr = await installBoard.stderr();
+        await sandbox.stop();
+        throw new Error(`Failed to install @vercel/board in ${sandbox.name}: ${stderr}`);
+      }
 
-    // Install Board CLI (`vb`) and `fx` inside the isolated sandbox.
-    const installBoard = await sandbox.runCommand("npm", ["install", "--global", "@vercel/board"]);
-    if (installBoard.exitCode !== 0) {
-      await sandbox.stop();
-      throw new Error(`Failed to install @vercel/board in sandbox ${sandbox.name}`);
-    }
+      const installFx = await sandbox.runCommand("bash", [
+        "-lc",
+        "curl -fsSL https://fx.sh/setup.sh | FX_INSTALL_DIR=/usr/local/bin bash",
+      ]);
+      if (installFx.exitCode !== 0) {
+        const stderr = await installFx.stderr();
+        await sandbox.stop();
+        throw new Error(`Failed to install fx in ${sandbox.name}: ${stderr}`);
+      }
 
-    const installFx = await sandbox.runCommand("bash", [
-      "-lc",
-      "curl -fsSL https://fx.sh/setup.sh | FX_INSTALL_DIR=/usr/local/bin bash",
-    ]);
-    if (installFx.exitCode !== 0) {
-      await sandbox.stop();
-      throw new Error(`Failed to install fx in sandbox ${sandbox.name}`);
-    }
+      // Install project dependencies so worker tests & typechecks can run cleanly.
+      const installDeps = await sandbox.runCommand("bash", [
+        "-lc",
+        "npm install --global pnpm && pnpm install --frozen-lockfile",
+      ]);
+      if (installDeps.exitCode !== 0) {
+        const stderr = await installDeps.stderr();
+        await sandbox.stop();
+        throw new Error(`Failed to install deps in ${sandbox.name}: ${stderr}`);
+      }
 
-    // Install project dependencies so worker tests & typechecks can run cleanly.
-    await sandbox.runCommand("bash", ["-lc", "corepack enable && pnpm install --frozen-lockfile || npm install"]);
+      const modelFlag = process.env.FX_MODEL ? `--model "${process.env.FX_MODEL}"` : "";
+      const runnerCmd = [
+        "set -euo pipefail",
+        `{ printf 'Runtime context:\\n- BOARD_PROFILE=worker\\n- BOARD_TASK=%s\\n- BOARD_CLI=vb\\n- CAMPAIGN=%s\\n- Work channel: build/%s\\n- Decisions channel: decisions/%s\\n\\n' "$BOARD_TASK" "$CAMPAIGN" "$CAMPAIGN" "$CAMPAIGN"; cat ${promptFile}; } | /usr/local/bin/fx ask --full-access --no-save --provider gateway ${modelFlag}`,
+      ].join("; ");
 
-    const modelFlag = process.env.FX_MODEL ? `--model "${process.env.FX_MODEL}"` : "";
-    const runnerCmd = [
-      "set -euo pipefail",
-      `{ printf 'Runtime context:\\n- BOARD_PROFILE=worker\\n- BOARD_TASK=%s\\n- BOARD_CLI=vb\\n- CAMPAIGN=%s\\n- Work channel: build/%s\\n- Decisions channel: decisions/%s\\n\\n' "$BOARD_TASK" "$CAMPAIGN" "$CAMPAIGN" "$CAMPAIGN"; cat ${promptFile}; } | /usr/local/bin/fx ask --full-access --no-save --provider gateway ${modelFlag}`,
-    ].join("; ");
+      await sandbox.runCommand({
+        cmd: "vb",
+        args: ["tasks", "run", message.id, "--", "bash", "-lc", runnerCmd],
+        detached: true,
+      });
 
-    await sandbox.runCommand({
-      cmd: "vb",
-      args: ["tasks", "run", message.id, "--", "bash", "-lc", runnerCmd],
-      detached: true,
-    });
+      return {
+        taskId: message.id,
+        channel: message.channel,
+        role,
+        sandbox: sandbox.name,
+      };
+    }),
+  );
 
-    started.push({
-      taskId: message.id,
-      channel: message.channel,
-      role,
-      sandbox: sandbox.name,
-    });
-  }
+  const started = results
+    .filter((r): r is PromiseFulfilledResult<{ taskId: string; channel: string; role: string; sandbox: string }> => r.status === "fulfilled")
+    .map((r) => r.value);
+  const errors = results
+    .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+    .map((r) => (r.reason instanceof Error ? r.reason.message : String(r.reason)));
 
-  return Response.json({
-    claimed: claimed.length,
-    ready: ready.length,
-    poolSize: POOL_SIZE,
-    started,
-  });
+  return Response.json(
+    {
+      claimed: claimed.length,
+      ready: ready.length,
+      poolSize: POOL_SIZE,
+      started,
+      ...(errors.length > 0 ? { errors } : {}),
+    },
+    { status: errors.length > 0 && started.length === 0 ? 500 : 200 },
+  );
 }
