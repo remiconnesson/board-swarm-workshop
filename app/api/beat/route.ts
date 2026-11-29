@@ -1,4 +1,5 @@
 import { board } from "@vercel/board";
+import { getVercelOidcToken } from "@vercel/oidc";
 import { Sandbox, type NetworkPolicyRule } from "@vercel/sandbox";
 import { parseCampaignFromChannel } from "@/lib/campaign";
 
@@ -27,10 +28,11 @@ export async function GET(request: Request) {
     );
   }
 
-  const aiGatewayKey = process.env.AI_GATEWAY_API_KEY;
-  if (!aiGatewayKey) {
+  const aiGatewayCredential =
+    process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken().catch(() => ""));
+  if (!aiGatewayCredential) {
     return Response.json(
-      { error: "AI_GATEWAY_API_KEY environment variable is required" },
+      { error: "AI_GATEWAY_API_KEY or Vercel OIDC token is required" },
       { status: 500 },
     );
   }
@@ -61,10 +63,10 @@ export async function GET(request: Request) {
     "registry.npmjs.org": [],
     "fx.sh": [],
     "releases.fx.sh": [],
-    // The real AI Gateway key stays in this function. The sandbox proxy injects it on every request.
+    // The real AI Gateway credential stays in this function. The sandbox proxy injects it on every request.
     "ai-gateway.vercel.sh": [
       {
-        transform: [{ headers: { authorization: `Bearer ${aiGatewayKey}` } }],
+        transform: [{ headers: { authorization: `Bearer ${aiGatewayCredential}` } }],
       },
     ],
   };

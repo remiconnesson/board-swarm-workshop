@@ -114,9 +114,9 @@ Copy `.env.example` for reference and set these variables on your linked Vercel 
 
 ```bash
 vercel env add CRON_SECRET production
-vercel env add AI_GATEWAY_API_KEY production
 vercel env add TARGET_REPO_URL production   # https://github.com/<owner>/<repo>.git
-# Optional:
+# Optional (AI Gateway defaults to project OIDC token when AI_GATEWAY_API_KEY is unset):
+# vercel env add AI_GATEWAY_API_KEY production
 # vercel env add FX_MODEL production
 # vercel env add GITHUB_TOKEN production    # enables brokered branch/PR push from sandboxes
 ```
