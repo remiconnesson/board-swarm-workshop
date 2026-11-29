@@ -126,15 +126,29 @@ export async function GET(request: Request) {
         throw new Error(`Failed to install fx in ${sandbox.name}: ${output}`);
       }
 
-      // Install project dependencies so worker tests & typechecks can run cleanly.
-      const installDeps = await sandbox.runCommand("bash", [
+      // Locate the cloned repository directory (default `/vercel/sandbox`, or `sandbox.cwd`).
+      const locateRepo = await sandbox.runCommand("bash", [
         "-c",
-        "npm install --global pnpm@10.28.0 && pnpm install --frozen-lockfile",
+        `if [ -f "${sandbox.cwd}/package.json" ]; then echo "${sandbox.cwd}"; elif [ -f /vercel/sandbox/package.json ]; then echo /vercel/sandbox; else find /vercel /workspace /home -maxdepth 3 -name package.json 2>/dev/null | head -n1 | xargs -r dirname; fi`,
       ]);
+      const repoDir = (await locateRepo.stdout()).trim();
+      if (!repoDir) {
+        const ls = await sandbox.runCommand("bash", ["-c", `echo "cwd=$(pwd) sandbox.cwd=${sandbox.cwd}"; ls -la /vercel /vercel/sandbox 2>&1 || true`]);
+        const info = await ls.output();
+        await sandbox.stop();
+        throw new Error(`Cloned repo not found in ${sandbox.name}: ${info}`);
+      }
+
+      // Install project dependencies so worker tests & typechecks can run cleanly.
+      const installDeps = await sandbox.runCommand({
+        cmd: "bash",
+        args: ["-c", "npm install --global pnpm@10.28.0 && pnpm install --frozen-lockfile"],
+        cwd: repoDir,
+      });
       if (installDeps.exitCode !== 0) {
         const output = await installDeps.output();
         await sandbox.stop();
-        throw new Error(`Failed to install deps in ${sandbox.name}: ${output}`);
+        throw new Error(`Failed to install deps in ${sandbox.name} (${repoDir}): ${output}`);
       }
 
       const modelFlag = process.env.FX_MODEL ? `--model "${process.env.FX_MODEL}"` : "";
@@ -146,6 +160,7 @@ export async function GET(request: Request) {
       await sandbox.runCommand({
         cmd: "vb",
         args: ["tasks", "run", message.id, "--", "bash", "-c", runnerCmd],
+        cwd: repoDir,
         detached: true,
       });
 
