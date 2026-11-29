@@ -117,7 +117,7 @@ export async function GET(request: Request) {
       }
 
       const installFx = await sandbox.runCommand("bash", [
-        "-lc",
+        "-c",
         "curl -fsSL https://fx.sh/setup.sh | FX_INSTALL_DIR=/usr/local/bin bash",
       ]);
       if (installFx.exitCode !== 0) {
@@ -128,8 +128,8 @@ export async function GET(request: Request) {
 
       // Install project dependencies so worker tests & typechecks can run cleanly.
       const installDeps = await sandbox.runCommand("bash", [
-        "-lc",
-        "npm install --global pnpm && pnpm install --frozen-lockfile",
+        "-c",
+        "(command -v pnpm >/dev/null || npm install --global pnpm@10) && pnpm install --frozen-lockfile",
       ]);
       if (installDeps.exitCode !== 0) {
         const stderr = await installDeps.stderr();
@@ -145,7 +145,7 @@ export async function GET(request: Request) {
 
       await sandbox.runCommand({
         cmd: "vb",
-        args: ["tasks", "run", message.id, "--", "bash", "-lc", runnerCmd],
+        args: ["tasks", "run", message.id, "--", "bash", "-c", runnerCmd],
         detached: true,
       });
 
