@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -7,7 +8,7 @@ export default defineTool({
   inputSchema: z.object({
     args: z.array(z.string()).min(1),
   }),
-  async execute({ args }) {
+  async execute({ args }, ctx) {
     const [{ board }, { vb }] = await Promise.all([
       import("@vercel/board"),
       import("@vercel/board/cli"),
@@ -20,7 +21,14 @@ export default defineTool({
       },
     });
 
+    // Deterministic claim token derived from this durable Eve session so the lead
+    // can `tasks claim` and `tasks complete` across separate stateless tool calls.
+    const claimToken = createHmac("sha256", process.env.CRON_SECRET || "swarm-lead-claim")
+      .update(ctx.session.id)
+      .digest("hex");
+
     return await vb(lead, args, {
+      claimToken,
       refuse: ["tail", "wait"],
       signal: AbortSignal.timeout(25_000),
     });

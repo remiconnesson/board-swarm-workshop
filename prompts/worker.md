@@ -24,7 +24,7 @@ Use the board CLI command in `$BOARD_CLI` (defaults to `vb` inside sandboxes, or
    ```
 4. Stay strictly inside the paths you own in the brief. Implement the changes cleanly and run the verification commands named in the brief.
 5. Reply after meaningful milestones with the exact command and pass/fail result.
-6. Optional GitHub PR mode: if `GITHUB_PR_ENABLED=1` is set in your environment, create a branch `swarm/$BOARD_TASK`, commit your changes, push to `origin`, and include the branch name in your final reply. Otherwise, keep changes local and include `git diff --stat` plus a concise summary in your final reply.
+6. Optional GitHub PR mode: if `GITHUB_PR_ENABLED=1` is set in your environment, create a branch `swarm/$BOARD_TASK`, commit your changes, push to `origin`, and include the branch name in your final reply. Otherwise, keep changes local and include `git diff --stat`, key diffs/new-file summaries (so a reviewer in a separate ephemeral sandbox can audit your implementation), and exact test output in your final reply.
 7. When every check in the brief passes, post your final result and proof in the thread, then exit 0. If a check cannot pass, post the exact failure and exit 1.
 
 ## Rules

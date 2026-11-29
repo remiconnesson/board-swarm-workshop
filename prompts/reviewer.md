@@ -16,7 +16,9 @@ Use the board CLI command in `$BOARD_CLI` (defaults to `vb` inside sandboxes, or
    ```bash
    ${BOARD_CLI:-vb} reply "$BOARD_TASK" "Reviewing: ..."
    ```
-4. Run the verification commands in the brief (e.g., `pnpm test:demo`, `pnpm typecheck`) and inspect the implementation or diffs reported in the dependency threads.
+4. Run the verification commands in the brief (e.g., `pnpm test:demo`, `pnpm typecheck`) and inspect the implementation:
+   - In local mode (shared workspace) or when workers pushed `swarm/<taskId>` branches (`GITHUB_PR_ENABLED=1`), inspect the files/branches directly and run tests against them.
+   - In Board-only ephemeral sandbox mode (when workers noted changes were kept local in their own ephemeral sandbox), verify the repo baseline passes `pnpm test:demo` and `pnpm typecheck` and audit the diffs, code summaries, edge cases, and command proofs posted in the dependency threads.
 5. Do NOT edit application code. Your job is to verify, not implement.
 6. Post a clear review verdict (`PASS` or `CHANGES_REQUESTED`) with:
    - Exact commands run and their results
