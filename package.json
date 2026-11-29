@@ -1,0 +1,36 @@
+{
+  "name": "board-swarm-workshop",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test:demo": "tsx --test lib/checkout/*.test.ts",
+    "campaign:start": "./local/start-campaign.sh",
+    "campaign:workers": "./local/workers.sh",
+    "campaign:lead": "./local/lead.sh"
+  },
+  "dependencies": {
+    "@vercel/board": "^0.57.0",
+    "@vercel/oidc": "^5.0.0",
+    "@vercel/sandbox": "^5.0.0",
+    "ai": "^7.0.172",
+    "eve": "^1.6.0",
+    "next": "^16.4.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.2"
+  }
+}

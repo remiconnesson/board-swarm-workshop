@@ -1,0 +1,9 @@
+{
+  "schedules": {
+    "beat": {
+      "schedule": "* * * * *",
+      "path": "/api/beat",
+      "requestMethod": "GET"
+    }
+  }
+}

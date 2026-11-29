@@ -1,0 +1,27 @@
+[
+  {
+    "key": "limiter",
+    "text": "Add an in-memory sliding-window rate limiter for the checkout API.\n\nPaths you own: lib/checkout/rate-limiter.ts, lib/checkout/rate-limiter.test.ts, app/api/checkout/route.ts.\nOut of scope: app/api/checkout/health/ and any control-plane routes.\n\nRequirements:\n- Export a SlidingWindowRateLimiter class (configurable windowMs and maxRequests) with a check(key: string) method returning { allowed, remaining, resetAt }.\n- Apply it to POST /api/checkout keyed by x-forwarded-for or customerId, returning HTTP 429 with Retry-After when exceeded.\n- IMPORTANT SPEC GAP: The behavior when the backing limit store throws an unexpected error (fail-open vs fail-closed) is NOT specified here. Before writing code, check the thread for a decision from the lead. If none exists yet, reply with your recommendation and block the task with --kind needs_input so the lead can decide.\n\nDone when: pnpm test:demo and pnpm typecheck pass.",
+    "labels": {
+      "role": "worker"
+    }
+  },
+  {
+    "key": "health",
+    "text": "Add a checkout health & readiness endpoint.\n\nPaths you own: app/api/checkout/health/route.ts, lib/checkout/health.ts, lib/checkout/health.test.ts.\nOut of scope: lib/checkout/rate-limiter.ts and app/api/checkout/route.ts.\n\nRequirements:\n- Export getCheckoutHealth() from lib/checkout/health.ts returning { ok: true, service: \"checkout\", ordersInMemory: number, timestamp: string }.\n- Expose GET /api/checkout/health returning 200 JSON from getCheckoutHealth().\n- Add unit tests in lib/checkout/health.test.ts.\n\nDone when: pnpm test:demo and pnpm typecheck pass.",
+    "labels": {
+      "role": "worker"
+    }
+  },
+  {
+    "key": "review",
+    "text": "Review the checkout hardening changes (rate limiter + health endpoint).\n\nPaths you own: read-only review (do not edit application code).\n\nRequirements:\n- Read the threads of both dependency tasks (limiter and health) and inspect the resulting code/diffs.\n- Verify concurrency edge cases in the rate limiter, fail-open/fail-closed behavior, and HTTP 429 Retry-After handling.\n- Run pnpm test:demo and pnpm typecheck.\n- Report your verdict (PASS or CHANGES_REQUESTED) with exact command results.\n- Also note that the default production checkout rate limit (100 vs 500 req/min) is an Owner product decision that the lead should escalate to the decisions channel.\n\nDone when: review report is posted in this thread.",
+    "labels": {
+      "role": "reviewer"
+    },
+    "needs": [
+      { "key": "limiter" },
+      { "key": "health" }
+    ]
+  }
+]
