@@ -111,9 +111,9 @@ export async function GET(request: Request) {
       // Install Board CLI (`vb`) and `fx` inside the isolated sandbox.
       const installBoard = await sandbox.runCommand("npm", ["install", "--global", "@vercel/board"]);
       if (installBoard.exitCode !== 0) {
-        const stderr = await installBoard.stderr();
+        const output = await installBoard.output();
         await sandbox.stop();
-        throw new Error(`Failed to install @vercel/board in ${sandbox.name}: ${stderr}`);
+        throw new Error(`Failed to install @vercel/board in ${sandbox.name}: ${output}`);
       }
 
       const installFx = await sandbox.runCommand("bash", [
@@ -121,20 +121,20 @@ export async function GET(request: Request) {
         "curl -fsSL https://fx.sh/setup.sh | FX_INSTALL_DIR=/usr/local/bin bash",
       ]);
       if (installFx.exitCode !== 0) {
-        const stderr = await installFx.stderr();
+        const output = await installFx.output();
         await sandbox.stop();
-        throw new Error(`Failed to install fx in ${sandbox.name}: ${stderr}`);
+        throw new Error(`Failed to install fx in ${sandbox.name}: ${output}`);
       }
 
       // Install project dependencies so worker tests & typechecks can run cleanly.
       const installDeps = await sandbox.runCommand("bash", [
         "-c",
-        "(command -v pnpm >/dev/null || npm install --global pnpm@10) && pnpm install --frozen-lockfile",
+        "npm install --global pnpm@10.28.0 && pnpm install --frozen-lockfile",
       ]);
       if (installDeps.exitCode !== 0) {
-        const stderr = await installDeps.stderr();
+        const output = await installDeps.output();
         await sandbox.stop();
-        throw new Error(`Failed to install deps in ${sandbox.name}: ${stderr}`);
+        throw new Error(`Failed to install deps in ${sandbox.name}: ${output}`);
       }
 
       const modelFlag = process.env.FX_MODEL ? `--model "${process.env.FX_MODEL}"` : "";
